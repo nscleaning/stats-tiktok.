@@ -1,4 +1,3 @@
 # Un @ TikTok par ligne (sans @). Les lignes qui commencent par # sont ignorées.
 # Dans Shibu Tracker : Comptes > Abonnés & prévisions > Importer stats auto > « Copier mes @ »
-exemple1
-exemple2
+thevmax
