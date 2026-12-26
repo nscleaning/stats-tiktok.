@@ -1,5 +1,3 @@
-"""Récupère chaque jour les abonnés, likes et vues de tes comptes TikTok.
-Écrit latest.json (à coller dans Shibu Tracker) et ajoute une ligne par compte dans history.csv."""
 import csv, datetime, json, os, random, re, subprocess, sys, time
 import requests
 
@@ -23,16 +21,27 @@ def profile(h):
     return {'followers': st['followerCount'], 'likes': st['heartCount'], 'videos': st['videoCount']}
 
 
-def views(h, last=30):
-    """Somme des vues des dernières vidéos (via yt-dlp). None si indisponible."""
+def videos(h, last=int(os.environ.get('VIDEOS_PER_ACCOUNT', '20'))):
+    items = []
     try:
-        out = subprocess.run(['yt-dlp', '--flat-playlist', '--playlist-end', str(last), '-J',
-                              f'https://www.tiktok.com/@{h}'], capture_output=True, text=True, timeout=240)
-        entries = json.loads(out.stdout).get('entries', [])
-        total = sum(int(e.get('view_count') or 0) for e in entries)
-        return total if entries else None
+        out = subprocess.run(['yt-dlp', '--dump-json', '--skip-download', '--playlist-end', str(last),
+                              '--sleep-requests', '1', f'https://www.tiktok.com/@{h}'],
+                             capture_output=True, text=True, timeout=900)
+        for line in out.stdout.splitlines():
+            try:
+                e = json.loads(line)
+            except Exception:
+                continue
+            d = str(e.get('upload_date') or '')
+            date = f'{d[:4]}-{d[4:6]}-{d[6:8]}' if len(d) == 8 else ''
+            items.append({'id': e.get('id'), 'desc': (e.get('description') or e.get('title') or '')[:140],
+                          'date': date, 'views': e.get('view_count') or 0, 'likes': e.get('like_count') or 0,
+                          'comments': e.get('comment_count') or 0,
+                          'shares': e.get('repost_count') or e.get('share_count') or 0,
+                          'url': e.get('webpage_url') or ''})
     except Exception:
-        return None
+        pass
+    return items
 
 
 today = datetime.date.today().isoformat()
@@ -41,7 +50,8 @@ for h in HANDLES:
     for attempt in range(3):
         try:
             s = profile(h)
-            s['views'] = views(h)
+            s['items'] = videos(h)
+            s['views'] = sum(i['views'] for i in s['items']) if s['items'] else None
             res[h] = s
             break
         except Exception as e:
@@ -59,7 +69,7 @@ new = not os.path.exists('history.csv')
 with open('history.csv', 'a', newline='', encoding='utf8') as f:
     w = csv.writer(f)
     if new:
-        w.writerow(['date', 'compte', 'abonnes', 'vues_30_dernieres_videos', 'likes', 'videos'])
+        w.writerow(['date', 'compte', 'abonnes', 'vues_dernieres_videos', 'likes', 'videos'])
     for h, s in res.items():
         w.writerow([today, h, s['followers'], s['views'], s['likes'], s['videos']])
 
